@@ -1,0 +1,1706 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>森呼吸・療癒 To-Do 計時器 & 番茄鐘</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Google Fonts: Noto Sans TC 與 Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- 載入 SortableJS 以提供手機/平板流暢觸控拖拉排序 -->
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans TC"', 'sans-serif'],
+          },
+          colors: {
+            oat: {
+              50: '#FDFCFB',
+              100: '#F9F8F4', // 主背景燕麥奶白
+              200: '#EFECE6',
+              300: '#E2DDD3',
+            },
+            sage: {
+              100: '#EBF2F0',
+              200: '#D4E3DF',
+              400: '#9CB8B1',
+              500: '#84A59D', // 主視覺鼠尾草綠
+              600: '#6B8E85',
+              700: '#527068',
+            },
+            apricot: {
+              100: '#FEF5E6',
+              400: '#F6BD60', // 暫停/未來提醒暖杏桃
+              500: '#E5A542',
+            },
+            coral: {
+              100: '#FDECEB',
+              400: '#F28482', // 結束/刪除柔珊瑚
+              500: '#E06664',
+            },
+            ink: {
+              600: '#687572',
+              700: '#4A5553',
+              800: '#2F3836',
+            }
+          },
+          boxShadow: {
+            'soft': '0 4px 20px -2px rgba(82, 112, 104, 0.08)',
+            'card': '0 2px 10px -1px rgba(47, 56, 54, 0.05)',
+            'fab': '0 8px 24px -4px rgba(107, 142, 133, 0.45)',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      background-color: #F9F8F4;
+      color: #2F3836;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 自訂捲軸樣式 */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #D4E3DF;
+      border-radius: 9999px;
+    }
+
+    /* 拖拉排序視覺回饋 */
+    .sortable-ghost {
+      opacity: 0.45;
+      background-color: #EBF2F0 !important;
+      border: 2px dashed #84A59D !important;
+    }
+    .sortable-chosen {
+      box-shadow: 0 12px 28px -4px rgba(82, 112, 104, 0.22) !important;
+    }
+
+    /* 番茄鐘圓環進度動畫 */
+    .progress-ring__circle {
+      transition: stroke-dashoffset 0.35s linear;
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+    }
+
+    /* 呼吸感微光動畫 */
+    @keyframes gentlePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+    .animate-gentle-pulse {
+      animation: gentlePulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    /* 抽屜與底部面板滑動動畫 */
+    .drawer-backdrop {
+      transition: opacity 0.25s ease;
+    }
+    .left-drawer-panel {
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .bottom-sheet-panel {
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-sage-200 selection:text-ink-800">
+
+  <!-- 極簡頂部導覽列（單行 52px 設計，保留 90% 以上首屏空間給當日 To-Do） -->
+  <header class="sticky top-0 z-30 h-[52px] bg-oat-100/95 backdrop-blur-md border-b border-oat-200 px-2.5 sm:px-6 flex items-center">
+    <div class="max-w-3xl w-full mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
+      
+      <!-- 左側：精巧番茄鐘收納膠囊按鈕 -->
+      <div class="flex items-center shrink-0">
+        <button id="openPomoDrawerBtn" type="button" onclick="openPomodoroDrawer()"
+          aria-label="開啟獨立番茄鐘"
+          class="h-9 px-2.5 sm:px-3 rounded-full bg-white hover:bg-sage-100 border border-oat-300 hover:border-sage-400 shadow-card transition active:scale-95 flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-ink-800">
+          <span class="text-sm leading-none">🍅</span>
+          <span id="headerPomoBadgeText" class="tabular-nums">25:00</span>
+          <span id="headerPomoRunningDot" class="hidden w-2 h-2 rounded-full bg-coral-400 animate-ping"></span>
+        </button>
+      </div>
+
+      <!-- 中央：日期切換膠囊（點擊前後箭頭切換單日，點擊中間日期展開收納月曆） -->
+      <div class="flex items-center bg-white border border-oat-300 rounded-full h-9 shadow-card px-0.5 sm:px-1 min-w-0">
+        <button type="button" onclick="stepSelectedDate(-1)"
+          aria-label="前一天"
+          class="w-7 h-7 sm:w-8 sm:h-8 rounded-full hover:bg-oat-100 text-ink-700 flex items-center justify-center transition active:scale-90 shrink-0">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+          </svg>
+        </button>
+
+        <button id="openCalendarBtn" type="button" onclick="openCalendarModal()"
+          aria-label="開啟月曆選擇日期"
+          class="px-2 sm:px-3 h-7 sm:h-8 rounded-full hover:bg-sage-100/80 text-xs sm:text-sm font-bold text-ink-800 flex items-center gap-1.5 transition truncate">
+          <span id="headerDateLabel" class="truncate tabular-nums">11/30 (一) 今天</span>
+          <span class="text-xs leading-none shrink-0">📅</span>
+        </button>
+
+        <button type="button" onclick="stepSelectedDate(1)"
+          aria-label="後一天"
+          class="w-7 h-7 sm:w-8 sm:h-8 rounded-full hover:bg-oat-100 text-ink-700 flex items-center justify-center transition active:scale-90 shrink-0">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- 右側：雙設備專屬同步密碼按鈕 -->
+      <div class="flex items-center shrink-0">
+        <button id="openSyncModalBtn" type="button" onclick="openSyncModal()"
+          class="h-9 px-2.5 sm:px-3 rounded-full bg-white hover:bg-oat-200/70 border border-oat-300 shadow-card transition active:scale-95 flex items-center gap-1.5 text-xs font-medium text-ink-800">
+          <span id="syncStatusDot" class="w-2 h-2 rounded-full bg-apricot-400 shrink-0"></span>
+          <span id="syncStatusText" class="max-w-[54px] sm:max-w-[120px] truncate">同步密碼</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主畫面：第一眼專注於所選日期的 To-Do 清單 -->
+  <main class="flex-1 max-w-3xl w-full mx-auto px-3.5 pt-3.5 pb-28 sm:px-6 sm:pt-5">
+    
+    <!-- 精巧日期標題列：清楚標示目前查看「今天」或「未來排程」，非今日時提供一鍵回到今天 -->
+    <div class="flex items-center justify-between gap-2 mb-3.5 px-1">
+      <div class="flex items-center gap-2 min-w-0 flex-wrap">
+        <h1 id="mainDateHeading" class="text-base sm:text-lg font-bold text-ink-800 tracking-tight">
+          11月30日 週一
+        </h1>
+        <span id="dateContextBadge" class="px-2.5 py-0.5 rounded-full bg-sage-100 text-sage-700 text-xs font-bold">
+          今天
+        </span>
+        <button id="backToTodayBtn" type="button" onclick="jumpToToday()"
+          class="hidden px-2.5 py-0.5 rounded-full bg-apricot-100 hover:bg-apricot-400/30 text-amber-800 text-xs font-bold transition active:scale-95">
+          ↺ 回到今天
+        </button>
+      </div>
+
+      <span id="progressPill" class="px-2.5 py-1 rounded-full bg-white border border-oat-200 text-sage-700 text-xs font-semibold tabular-nums shrink-0 shadow-2xs">
+        0/0 完成
+      </span>
+    </div>
+
+    <!-- 待辦事項清單容器 -->
+    <div id="todoListContainer" class="space-y-3">
+      <!-- 由 JS 動態渲染上下雙層結構任務卡片 -->
+    </div>
+
+    <!-- 空狀態提示（僅在所選日期無任何待辦時顯示） -->
+    <div id="emptyStateBox" class="hidden mt-8 bg-white/85 rounded-3xl p-8 sm:p-10 text-center border border-dashed border-oat-300">
+      <div class="text-4xl mb-3">🌿</div>
+      <p id="emptyStateTitle" class="text-base font-bold text-ink-800">這一天目前沒有待辦排程</p>
+      <p class="text-xs text-ink-600 mt-1.5 leading-relaxed">點擊右下角「＋ 新增任務」為這天安排待辦，<br/>或從過去做過的項目一鍵拉入！</p>
+      <button type="button" onclick="openAddTaskSheet()"
+        class="mt-5 px-5 py-2.5 rounded-full bg-sage-500 hover:bg-sage-600 text-white text-sm font-semibold shadow-card transition active:scale-95">
+        ＋ 安排這天的任務
+      </button>
+    </div>
+
+  </main>
+
+  <!-- 右下角懸浮收納按鈕（FAB）：平時縮到最小，點擊滑出新增任務面板 -->
+  <button id="fabAddTaskBtn" type="button" onclick="openAddTaskSheet()"
+    aria-label="新增待辦事項"
+    class="fixed bottom-5 right-5 sm:bottom-7 sm:right-7 z-30 h-14 px-5 rounded-full bg-sage-500 hover:bg-sage-600 text-white font-bold text-sm sm:text-base shadow-fab transition transform hover:scale-105 active:scale-95 flex items-center gap-2">
+    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+    </svg>
+    <span>新增任務</span>
+  </button>
+
+  <!-- ===================================================================== -->
+  <!-- 彈窗 0：收納式療癒月曆 (點擊頂部日期膠囊展開，點選任意日期立即切換) -->
+  <!-- ===================================================================== -->
+  <div id="calendarModal" class="fixed inset-0 z-50 hidden items-start justify-center bg-ink-800/40 backdrop-blur-[2px] pt-14 px-3.5 pb-6 overflow-y-auto">
+    <div class="bg-oat-50 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-oat-200 space-y-4">
+      
+      <!-- 月曆頂部月份導覽 -->
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="changeCalendarMonth(-1)"
+            aria-label="上個月"
+            class="w-9 h-9 rounded-full bg-white hover:bg-sage-100 border border-oat-200 text-ink-700 flex items-center justify-center transition active:scale-90">
+            ◀
+          </button>
+          <h3 id="calendarMonthTitle" class="text-base sm:text-lg font-bold text-ink-800 px-2 tabular-nums">
+            2026年 11月
+          </h3>
+          <button type="button" onclick="changeCalendarMonth(1)"
+            aria-label="下個月"
+            class="w-9 h-9 rounded-full bg-white hover:bg-sage-100 border border-oat-200 text-ink-700 flex items-center justify-center transition active:scale-90">
+            ▶
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="jumpToTodayFromCalendar()"
+            class="px-3 py-1.5 rounded-full bg-sage-100 hover:bg-sage-200 text-sage-700 text-xs font-bold transition active:scale-95">
+            今天
+          </button>
+          <button type="button" onclick="closeCalendarModal()"
+            class="w-9 h-9 rounded-full bg-white hover:bg-oat-200 border border-oat-200 text-ink-700 flex items-center justify-center text-sm">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <!-- 星期標題列（週一至週日） -->
+      <div class="grid grid-cols-7 text-center text-[11px] font-bold text-ink-600/75 pt-1">
+        <div>一</div>
+        <div>二</div>
+        <div>三</div>
+        <div>四</div>
+        <div>五</div>
+        <div class="text-sage-700">六</div>
+        <div class="text-coral-500">日</div>
+      </div>
+
+      <!-- 日期格子網格 -->
+      <div id="calendarGrid" class="grid grid-cols-7 gap-1.5">
+        <!-- 由 JS 動態渲染當月日期與待辦圓點標記 -->
+      </div>
+
+      <!-- 圖例說明 -->
+      <div class="pt-2 border-t border-oat-200 flex items-center justify-between text-[11px] text-ink-600">
+        <div class="flex items-center gap-3">
+          <span class="flex items-center gap-1">
+            <span class="w-2 h-2 rounded-full bg-apricot-400"></span> 尚有未完成
+          </span>
+          <span class="flex items-center gap-1">
+            <span class="w-2 h-2 rounded-full bg-sage-500"></span> 該日全完成
+          </span>
+        </div>
+        <span>點擊日期切換排程</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 抽屜 1：底部滑出「新增任務 & 過去項目快速拉入」面板 (支援選擇排程日期) -->
+  <!-- ===================================================================== -->
+  <div id="addTaskSheetRoot" class="fixed inset-0 z-50 hidden" aria-hidden="true">
+    <div id="addTaskBackdrop" onclick="closeAddTaskSheet()"
+      class="drawer-backdrop fixed inset-0 bg-ink-800/40 backdrop-blur-[2px] opacity-0"></div>
+
+    <div id="addTaskPanel"
+      class="bottom-sheet-panel fixed bottom-0 left-0 right-0 max-w-2xl mx-auto bg-oat-50 rounded-t-3xl shadow-2xl border-t border-oat-200 p-5 sm:p-6 translate-y-full max-h-[88vh] overflow-y-auto">
+      
+      <!-- 頂部拖曳指示條與標題 -->
+      <div class="w-10 h-1.5 rounded-full bg-oat-300 mx-auto mb-4"></div>
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-base sm:text-lg font-bold text-ink-800 flex items-center gap-2">
+          <span class="w-6 h-6 rounded-lg bg-sage-100 text-sage-700 flex items-center justify-center text-sm">＋</span>
+          新增待辦事項
+        </h2>
+        <button type="button" onclick="closeAddTaskSheet()"
+          class="w-9 h-9 rounded-full bg-white hover:bg-oat-200 border border-oat-200 text-ink-700 flex items-center justify-center text-sm">
+          ✕
+        </button>
+      </div>
+
+      <!-- 過去同樣項目快速拉入區（點一下直接加入目前所選日期清單） -->
+      <div class="mb-4 bg-white rounded-2xl p-3.5 border border-oat-200">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-sage-700 flex items-center gap-1">
+            <span>🕒</span> 過去項目快速拉入（點一下直接加入）
+          </span>
+          <button type="button" onclick="clearHistoryTemplates()" class="text-[11px] text-ink-600/60 hover:text-coral-500">
+            清空紀錄
+          </button>
+        </div>
+        <div id="historyChipsContainer" class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+          <!-- 由 JS 動態渲染歷史標籤 -->
+        </div>
+      </div>
+
+      <!-- 新增任務表單 -->
+      <form id="addTaskForm" class="space-y-4">
+        <!-- 排程日期選擇器（預設為目前畫面正在查看的日期，也可直接選未來日期） -->
+        <div>
+          <label for="taskDateInput" class="block text-xs font-bold text-ink-700 mb-1.5">
+            排程日期 <span class="font-normal text-ink-600/70">（可預先安排未來日期）</span>
+          </label>
+          <input id="taskDateInput" type="date" required
+            class="w-full px-4 py-2.5 rounded-2xl bg-white border border-oat-300 text-sm font-semibold text-ink-800 focus:outline-none focus:border-sage-500 transition" />
+        </div>
+
+        <div>
+          <label for="taskTitleInput" class="block text-xs font-bold text-ink-700 mb-1.5">
+            待辦事項內容 <span class="text-coral-500">*必填</span>
+          </label>
+          <input id="taskTitleInput" type="text" required
+            placeholder="例如：整理本週會議紀錄、閱讀設計書 20 頁..."
+            class="w-full px-4 py-3 rounded-2xl bg-white border border-oat-300 text-base text-ink-800 placeholder-ink-600/40 focus:outline-none focus:border-sage-500 transition" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-ink-700 mb-1.5">
+            預計花費時間 <span class="font-normal text-ink-600/70">（時 / 分皆可省略）</span>
+          </label>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="flex items-center bg-white rounded-2xl border border-oat-300 px-3.5 py-2.5 focus-within:border-sage-500">
+              <input id="estHoursInput" type="number" min="0" max="99" placeholder="0"
+                class="w-full bg-transparent text-base text-ink-800 focus:outline-none text-center" />
+              <span class="text-xs font-semibold text-ink-600 ml-1 shrink-0">小時</span>
+            </div>
+            <div class="flex items-center bg-white rounded-2xl border border-oat-300 px-3.5 py-2.5 focus-within:border-sage-500">
+              <input id="estMinutesInput" type="number" min="0" max="59" placeholder="0"
+                class="w-full bg-transparent text-base text-ink-800 focus:outline-none text-center" />
+              <span class="text-xs font-semibold text-ink-600 ml-1 shrink-0">分鐘</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex gap-2.5 pt-2">
+          <button type="button" onclick="closeAddTaskSheet()"
+            class="flex-1 py-3 rounded-2xl bg-oat-200/80 hover:bg-oat-200 text-ink-700 font-bold text-sm transition">
+            取消
+          </button>
+          <button type="submit"
+            class="flex-[2] py-3 rounded-2xl bg-sage-500 hover:bg-sage-600 text-white font-bold text-sm shadow-card transition active:scale-95">
+            確認加入清單
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 抽屜 2：左側滑出「獨立番茄鐘」面板 (點擊頂部左上角展開) -->
+  <!-- ===================================================================== -->
+  <div id="pomodoroDrawerRoot" class="fixed inset-0 z-50 hidden" aria-hidden="true">
+    <div id="pomodoroBackdrop" onclick="closePomodoroDrawer()"
+      class="drawer-backdrop fixed inset-0 bg-ink-800/40 backdrop-blur-[2px] opacity-0"></div>
+
+    <aside id="pomodoroPanel"
+      class="left-drawer-panel fixed top-0 left-0 bottom-0 w-[86vw] max-w-sm bg-oat-50 shadow-2xl border-r border-oat-200 p-5 sm:p-6 flex flex-col justify-between -translate-x-full overflow-y-auto">
+      
+      <div class="space-y-5">
+        <div class="flex items-center justify-between pb-3 border-b border-oat-200">
+          <div class="flex items-center gap-2">
+            <span class="text-xl">🍅</span>
+            <div>
+              <h2 class="font-bold text-ink-800 text-base">獨立番茄鐘</h2>
+              <p class="text-[11px] text-sage-700">完全獨立運作・不干擾下方待辦計時</p>
+            </div>
+          </div>
+          <button type="button" onclick="closePomodoroDrawer()"
+            class="w-9 h-9 rounded-full bg-white hover:bg-oat-200 border border-oat-200 text-ink-700 flex items-center justify-center text-sm">
+            ✕
+          </button>
+        </div>
+
+        <!-- 圓環計時器 -->
+        <div class="bg-white rounded-3xl p-5 shadow-card border border-oat-200 flex flex-col items-center space-y-4">
+          <div class="relative w-40 h-40 flex items-center justify-center">
+            <svg class="w-40 h-40" viewBox="0 0 100 100">
+              <circle class="text-oat-200" stroke-width="6.5" stroke="currentColor" fill="transparent" r="42" cx="50" cy="50" />
+              <circle id="pomoProgressRing" class="progress-ring__circle text-sage-500" stroke-width="6.5" stroke-linecap="round" stroke="currentColor" fill="transparent" r="42" cx="50" cy="50"
+                stroke-dasharray="263.89" stroke-dashoffset="0" />
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+              <span id="pomoTimeDisplay" class="text-3xl font-bold tracking-tight text-ink-800 tabular-nums">25:00</span>
+              <span id="pomoModeLabel" class="text-xs font-medium text-sage-600 mt-1">專注時段</span>
+            </div>
+          </div>
+
+          <div class="w-full grid grid-cols-3 gap-2">
+            <button type="button" onclick="setPomodoroPreset(25, '專注時段')"
+              class="pomo-preset-btn py-2.5 rounded-xl text-xs font-semibold bg-sage-500 text-white transition">25 分專注</button>
+            <button type="button" onclick="setPomodoroPreset(15, '短專注')"
+              class="pomo-preset-btn py-2.5 rounded-xl text-xs font-semibold bg-oat-100 text-ink-700 hover:bg-oat-200 transition">15 分衝刺</button>
+            <button type="button" onclick="setPomodoroPreset(5, '溫柔休息')"
+              class="pomo-preset-btn py-2.5 rounded-xl text-xs font-semibold bg-oat-100 text-ink-700 hover:bg-oat-200 transition">5 分休息</button>
+          </div>
+
+          <div class="w-full flex items-center gap-2 pt-1">
+            <input id="pomoCustomMin" type="number" min="1" max="180" placeholder="自訂分鐘 (1~180)"
+              class="flex-1 px-3 py-2.5 rounded-xl bg-oat-100 border border-oat-200 text-xs text-ink-800 focus:outline-none focus:bg-white focus:border-sage-500" />
+            <button type="button" onclick="applyCustomPomodoro()"
+              class="px-3.5 py-2.5 rounded-xl bg-oat-200 hover:bg-sage-200 text-xs font-semibold text-ink-800 transition shrink-0">套用</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+          <button type="button" onclick="startPomodoro()"
+            class="py-3 rounded-2xl bg-sage-500 hover:bg-sage-600 text-white font-bold text-sm shadow-sm transition active:scale-95 flex items-center justify-center gap-1">
+            <span>▶</span> 開始
+          </button>
+          <button type="button" onclick="pausePomodoro()"
+            class="py-3 rounded-2xl bg-apricot-100 hover:bg-apricot-400/30 text-amber-800 font-bold text-sm transition active:scale-95 flex items-center justify-center gap-1">
+            <span>⏸</span> 暫停
+          </button>
+          <button type="button" onclick="resetPomodoro()"
+            class="py-3 rounded-2xl bg-white border border-oat-200 hover:bg-oat-200 text-ink-700 font-bold text-sm transition active:scale-95 flex items-center justify-center gap-1">
+            <span>↺</span> 重設
+          </button>
+        </div>
+      </div>
+
+      <button type="button" onclick="closePomodoroDrawer()"
+        class="w-full py-3 rounded-2xl bg-oat-200/80 hover:bg-oat-200 text-xs font-bold text-ink-700 transition mt-6">
+        收起番茄鐘（背景繼續倒數）
+      </button>
+    </aside>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈窗 3：修改待辦事項彈窗 (支援修改日期、文字與預計時間) -->
+  <!-- ===================================================================== -->
+  <div id="editTaskModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-ink-800/40 backdrop-blur-[2px] p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-xl border border-oat-200 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-ink-800">編輯待辦事項</h3>
+        <button type="button" onclick="closeEditModal()" class="w-8 h-8 rounded-full hover:bg-oat-100 text-ink-700 flex items-center justify-center">✕</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-ink-700 mb-1">排程日期</label>
+          <input id="editTaskDateInput" type="date"
+            class="w-full px-3.5 py-2 rounded-2xl bg-oat-100 border border-oat-200 text-sm font-semibold text-ink-800 focus:outline-none focus:bg-white focus:border-sage-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-ink-700 mb-1">待辦事項內容（必填）</label>
+          <textarea id="editTaskTitleInput" rows="3"
+            class="w-full px-3.5 py-2.5 rounded-2xl bg-oat-100 border border-oat-200 text-base text-ink-800 focus:outline-none focus:bg-white focus:border-sage-500"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-ink-700 mb-1">預計花費時間（可省略）</label>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="flex items-center bg-oat-100 rounded-2xl border border-oat-200 px-3 py-2">
+              <input id="editEstHoursInput" type="number" min="0" max="99" placeholder="0"
+                class="w-full bg-transparent text-sm text-ink-800 focus:outline-none text-center" />
+              <span class="text-xs text-ink-600 ml-1">小時</span>
+            </div>
+            <div class="flex items-center bg-oat-100 rounded-2xl border border-oat-200 px-3 py-2">
+              <input id="editEstMinutesInput" type="number" min="0" max="59" placeholder="0"
+                class="w-full bg-transparent text-sm text-ink-800 focus:outline-none text-center" />
+              <span class="text-xs text-ink-600 ml-1">分鐘</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-2.5 pt-2">
+        <button type="button" onclick="closeEditModal()"
+          class="flex-1 py-2.5 rounded-2xl bg-oat-100 hover:bg-oat-200 text-ink-700 font-bold text-sm transition">取消</button>
+        <button type="button" onclick="saveEditedTask()"
+          class="flex-1 py-2.5 rounded-2xl bg-sage-500 hover:bg-sage-600 text-white font-bold text-sm transition">儲存修改</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 彈窗 4：雙設備專屬同步密碼設定彈窗 -->
+  <!-- ===================================================================== -->
+  <div id="syncModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-ink-800/40 backdrop-blur-[2px] p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-xl border border-oat-200 space-y-5 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-ink-800 flex items-center gap-2">
+          <span>🔑</span> 雙設備專屬同步密碼
+        </h3>
+        <button type="button" onclick="closeSyncModal()" class="w-8 h-8 rounded-full hover:bg-oat-100 text-ink-700 flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="bg-sage-100/75 rounded-2xl p-4 text-xs text-ink-800 space-y-1.5 leading-relaxed">
+        <p class="font-bold text-sage-700">☁️ 雲端即時同步已連線（healing-todo-d7824）</p>
+        <p>在手機與平板都輸入<strong>同一組專屬密碼</strong>（建議 6 碼以上英文＋數字，例如 <code class="bg-white px-1.5 py-0.5 rounded font-mono">myleo2026</code>），兩端就會在 1 秒內即時同步所有待辦與計時狀態。</p>
+      </div>
+
+      <div>
+        <label for="syncCodeInput" class="block text-xs font-bold text-ink-700 mb-1.5">輸入專屬同步密碼</label>
+        <div class="flex gap-2">
+          <input id="syncCodeInput" type="text" placeholder="輸入你的專屬暗號（至少 4 碼）..."
+            class="flex-1 px-4 py-2.5 rounded-2xl bg-oat-100 border border-oat-200 text-sm text-ink-800 focus:outline-none focus:bg-white focus:border-sage-500" />
+          <button type="button" onclick="saveSyncCode()"
+            class="px-5 py-2.5 rounded-2xl bg-sage-500 hover:bg-sage-600 text-white font-bold text-sm transition shrink-0">
+            連線同步
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-2 border-t border-oat-200 text-xs text-ink-600">
+        <span id="cloudConnectionDetail">狀態：等待輸入專屬密碼</span>
+        <button type="button" onclick="disconnectSyncCode()" class="text-coral-500 hover:underline font-medium">
+          中斷雲端同步
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部溫柔提示氣泡（不擋住上方待辦文字） -->
+  <div id="toastContainer" class="fixed bottom-22 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-2 w-[90vw] max-w-sm"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // ==========================================
+    // 0. Firebase 雲端資料庫初始化 (你的專屬專案)
+    // ==========================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyDGy1ZypfESAe7EnFyX4JLSvW1uT-QZt_w",
+      authDomain: "healing-todo-d7824.firebaseapp.com",
+      projectId: "healing-todo-d7824",
+      storageBucket: "healing-todo-d7824.firebasestorage.app",
+      messagingSenderId: "777686890423",
+      appId: "1:777686890423:web:90e9fc19f821e9f9859a32"
+    };
+
+    const firebaseApp = initializeApp(firebaseConfig);
+    const db = getFirestore(firebaseApp);
+    let firestoreUnsubscribe = null;
+    let isCloudConnected = false;
+
+    // ==========================================
+    // 1. 全域狀態與日期工具函式
+    // ==========================================
+    const WEEKDAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
+
+    function getLocalTodayStr() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function parseDateStr(dateStr) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function formatDateObjToStr(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function addDaysToDateStr(dateStr, deltaDays) {
+      const d = parseDateStr(dateStr);
+      d.setDate(d.getDate() + deltaDays);
+      return formatDateObjToStr(d);
+    }
+
+    let syncCode = localStorage.getItem('healing_todo_sync_code') || '';
+    let selectedDate = getLocalTodayStr();
+    let calendarViewYear = parseDateStr(selectedDate).getFullYear();
+    let calendarViewMonth = parseDateStr(selectedDate).getMonth(); // 0-indexed
+
+    let todos = [];
+    let historyTemplates = [];
+    let editingTaskId = null;
+    let taskTickerInterval = null;
+
+    // 獨立番茄鐘狀態（完全不碰觸 todos 資料）
+    let pomoTotalSeconds = 25 * 60;
+    let pomoRemainingSeconds = 25 * 60;
+    let pomoModeName = '專注時段';
+    let pomoInterval = null;
+    let isPomoRunning = false;
+
+    function getStorageKeys() {
+      const suffix = syncCode ? `_${syncCode}` : '_default';
+      return {
+        todosKey: `healing_todos_v3${suffix}`,
+        historyKey: `healing_history_v3${suffix}`
+      };
+    }
+
+    function loadLocalFallbackData() {
+      const { todosKey, historyKey } = getStorageKeys();
+      try {
+        const rawTodos = localStorage.getItem(todosKey);
+        const rawHistory = localStorage.getItem(historyKey);
+        todos = rawTodos ? JSON.parse(rawTodos) : getDefaultSampleTodos();
+        historyTemplates = rawHistory ? JSON.parse(rawHistory) : getDefaultSampleHistory();
+        const today = getLocalTodayStr();
+        todos.forEach(t => {
+          if (!t.date) t.date = today;
+        });
+      } catch (e) {
+        todos = [];
+        historyTemplates = [];
+      }
+    }
+
+    function sanitizeSyncDocId(rawCode) {
+      // 將使用者輸入的密碼轉為安全的 Firestore 文件 ID（支援中英文與數字）
+      return 'room_' + encodeURIComponent(rawCode.trim().toLowerCase()).replace(/%/g, '_');
+    }
+
+    function connectCloudSync() {
+      if (firestoreUnsubscribe) {
+        firestoreUnsubscribe();
+        firestoreUnsubscribe = null;
+      }
+
+      if (!syncCode) {
+        isCloudConnected = false;
+        updateSyncStatusBadge();
+        loadLocalFallbackData();
+        renderDateHeader();
+        renderTodoList();
+        return;
+      }
+
+      const roomId = sanitizeSyncDocId(syncCode);
+      const docRef = doc(db, 'todo_rooms', roomId);
+
+      isCloudConnected = false;
+      updateSyncStatusBadge('connecting');
+
+      firestoreUnsubscribe = onSnapshot(docRef, (snapshot) => {
+        isCloudConnected = true;
+        updateSyncStatusBadge('connected');
+
+        if (snapshot.exists()) {
+          const data = snapshot.data();
+          todos = Array.isArray(data.todos) ? data.todos : [];
+          historyTemplates = Array.isArray(data.historyTemplates) ? data.historyTemplates : [];
+          const today = getLocalTodayStr();
+          todos.forEach(t => {
+            if (!t.date) t.date = today;
+          });
+          // 同步備份一份到本機快取
+          const { todosKey, historyKey } = getStorageKeys();
+          localStorage.setItem(todosKey, JSON.stringify(todos));
+          localStorage.setItem(historyKey, JSON.stringify(historyTemplates));
+        } else {
+          // 若雲端還沒有這個密碼的資料，將目前本機清單自動初始化上傳
+          loadLocalFallbackData();
+          saveData();
+        }
+
+        renderDateHeader();
+        renderTodoList();
+        if (!document.getElementById('calendarModal').classList.contains('hidden')) {
+          renderCalendarGrid();
+        }
+      }, (error) => {
+        console.error('Firestore 同步錯誤:', error);
+        isCloudConnected = false;
+        updateSyncStatusBadge('error');
+        showToast('雲端連線失敗，請檢查網路或資料庫規則', 'warn');
+      });
+    }
+
+    async function saveData() {
+      const { todosKey, historyKey } = getStorageKeys();
+      localStorage.setItem(todosKey, JSON.stringify(todos));
+      localStorage.setItem(historyKey, JSON.stringify(historyTemplates));
+
+      if (!syncCode) return;
+
+      try {
+        const roomId = sanitizeSyncDocId(syncCode);
+        const docRef = doc(db, 'todo_rooms', roomId);
+        await setDoc(docRef, {
+          todos,
+          historyTemplates,
+          updatedAt: Date.now()
+        }, { merge: true });
+      } catch (e) {
+        console.error('寫入雲端失敗:', e);
+        showToast('雲端儲存發生異常，已先暫存於本機', 'warn');
+      }
+    }
+
+    function getDefaultSampleTodos() {
+      const today = getLocalTodayStr();
+      const tomorrow = addDaysToDateStr(today, 1);
+      const dayAfter3 = addDaysToDateStr(today, 3);
+      return [
+        {
+          id: 'sample-1',
+          date: today,
+          title: '整理今天要回覆的重要客戶訊息與信件',
+          estHours: 0,
+          estMinutes: 30,
+          actualSeconds: 0,
+          isRunning: false,
+          lastStartTime: null,
+          completed: false
+        },
+        {
+          id: 'sample-2',
+          date: today,
+          title: '核對本週專案進度表並更新預計完成時間',
+          estHours: 1,
+          estMinutes: 0,
+          actualSeconds: 420,
+          isRunning: false,
+          lastStartTime: null,
+          completed: false
+        },
+        {
+          id: 'sample-future-1',
+          date: tomorrow,
+          title: '準備明日上午 10 點線上會議簡報資料',
+          estHours: 0,
+          estMinutes: 45,
+          actualSeconds: 0,
+          isRunning: false,
+          lastStartTime: null,
+          completed: false
+        },
+        {
+          id: 'sample-future-2',
+          date: dayAfter3,
+          title: '繳交本月水電費帳單並整理發票收據',
+          estHours: 0,
+          estMinutes: 20,
+          actualSeconds: 0,
+          isRunning: false,
+          lastStartTime: null,
+          completed: false
+        }
+      ];
+    }
+
+    function getDefaultSampleHistory() {
+      return [
+        { title: '整理每日待辦與行事曆', estHours: 0, estMinutes: 15 },
+        { title: '回覆客戶 Line 與 Email', estHours: 0, estMinutes: 30 },
+        { title: '閱讀專業書籍 20 頁', estHours: 0, estMinutes: 40 }
+      ];
+    }
+
+    // 監聽同瀏覽器不同分頁即時同步
+    window.addEventListener('storage', (e) => {
+      const { todosKey, historyKey } = getStorageKeys();
+      if (e.key === todosKey || e.key === historyKey) {
+        loadLocalFallbackData();
+        renderDateHeader();
+        renderTodoList();
+        renderHistoryChips();
+      }
+    });
+
+    // ==========================================
+    // 2. 時間格式化與柔和音效工具
+    // ==========================================
+    function formatStopwatch(totalSeconds) {
+      const hrs = Math.floor(totalSeconds / 3600);
+      const mins = Math.floor((totalSeconds % 3600) / 60);
+      const secs = totalSeconds % 60;
+      if (hrs > 0) {
+        return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function formatHumanDuration(totalSeconds) {
+      if (!totalSeconds || totalSeconds <= 0) return '不到 1 秒';
+      const hrs = Math.floor(totalSeconds / 3600);
+      const mins = Math.floor((totalSeconds % 3600) / 60);
+      const secs = totalSeconds % 60;
+      const parts = [];
+      if (hrs > 0) parts.push(`${hrs}小時`);
+      if (mins > 0) parts.push(`${mins}分`);
+      if (secs > 0 || parts.length === 0) parts.push(`${secs}秒`);
+      return parts.join('');
+    }
+
+    function formatEstBadge(hours, minutes) {
+      const h = parseInt(hours, 10) || 0;
+      const m = parseInt(minutes, 10) || 0;
+      if (h === 0 && m === 0) return '';
+      const parts = [];
+      if (h > 0) parts.push(`${h}時`);
+      if (m > 0) parts.push(`${m}分`);
+      return `預計 ${parts.join('')}`;
+    }
+
+    function getLiveActualSeconds(task) {
+      if (!task.isRunning || !task.lastStartTime) {
+        return task.actualSeconds || 0;
+      }
+      const elapsed = Math.floor((Date.now() - task.lastStartTime) / 1000);
+      return (task.actualSeconds || 0) + Math.max(0, elapsed);
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const bgClass = type === 'warn'
+        ? 'bg-apricot-100 text-amber-900 border-apricot-400'
+        : 'bg-ink-800/95 text-white border-ink-700';
+      el.className = `px-4 py-2.5 rounded-2xl border shadow-lg text-xs sm:text-sm font-medium transition-all duration-300 transform translate-y-2 opacity-0 text-center ${bgClass}`;
+      el.textContent = message;
+      container.appendChild(el);
+      requestAnimationFrame(() => {
+        el.classList.remove('translate-y-2', 'opacity-0');
+      });
+      setTimeout(() => {
+        el.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => el.remove(), 300);
+      }, 2600);
+    }
+
+    function playGentleChime() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const notes = [523.25, 659.25, 783.99, 1046.50];
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.22);
+          gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.22);
+          gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + idx * 0.22 + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + idx * 0.22 + 1.1);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + idx * 0.22);
+          osc.stop(ctx.currentTime + idx * 0.22 + 1.15);
+        });
+      } catch (e) {
+        // 忽略自動播放權限限制
+      }
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // ==========================================
+    // 3. 日期切換與收納式月曆控制
+    // ==========================================
+    function renderDateHeader() {
+      const todayStr = getLocalTodayStr();
+      const d = parseDateStr(selectedDate);
+      const month = d.getMonth() + 1;
+      const day = d.getDate();
+      const weekday = WEEKDAY_NAMES[d.getDay()];
+
+      const headerLabel = document.getElementById('headerDateLabel');
+      const mainHeading = document.getElementById('mainDateHeading');
+      const contextBadge = document.getElementById('dateContextBadge');
+      const backBtn = document.getElementById('backToTodayBtn');
+
+      mainHeading.textContent = `${month}月${day}日 週${weekday}`;
+
+      if (selectedDate === todayStr) {
+        headerLabel.textContent = `${month}/${day} (${weekday}) 今天`;
+        contextBadge.textContent = '今天';
+        contextBadge.className = 'px-2.5 py-0.5 rounded-full bg-sage-100 text-sage-700 text-xs font-bold';
+        backBtn.classList.add('hidden');
+      } else if (selectedDate > todayStr) {
+        headerLabel.textContent = `${month}/${day} (${weekday})`;
+        contextBadge.textContent = '未來排程';
+        contextBadge.className = 'px-2.5 py-0.5 rounded-full bg-apricot-100 text-amber-800 text-xs font-bold';
+        backBtn.classList.remove('hidden');
+      } else {
+        headerLabel.textContent = `${month}/${day} (${weekday})`;
+        contextBadge.textContent = '過去紀錄';
+        contextBadge.className = 'px-2.5 py-0.5 rounded-full bg-oat-200 text-ink-600 text-xs font-bold';
+        backBtn.classList.remove('hidden');
+      }
+    }
+
+    function stepSelectedDate(deltaDays) {
+      selectedDate = addDaysToDateStr(selectedDate, deltaDays);
+      renderDateHeader();
+      renderTodoList();
+    }
+
+    function jumpToToday() {
+      selectedDate = getLocalTodayStr();
+      renderDateHeader();
+      renderTodoList();
+    }
+
+    function openCalendarModal() {
+      const d = parseDateStr(selectedDate);
+      calendarViewYear = d.getFullYear();
+      calendarViewMonth = d.getMonth();
+      renderCalendarGrid();
+      const modal = document.getElementById('calendarModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeCalendarModal() {
+      const modal = document.getElementById('calendarModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function changeCalendarMonth(deltaMonth) {
+      calendarViewMonth += deltaMonth;
+      if (calendarViewMonth < 0) {
+        calendarViewMonth = 11;
+        calendarViewYear--;
+      } else if (calendarViewMonth > 11) {
+        calendarViewMonth = 0;
+        calendarViewYear++;
+      }
+      renderCalendarGrid();
+    }
+
+    function jumpToTodayFromCalendar() {
+      selectedDate = getLocalTodayStr();
+      renderDateHeader();
+      renderTodoList();
+      closeCalendarModal();
+    }
+
+    function selectDateFromCalendar(dateStr) {
+      selectedDate = dateStr;
+      renderDateHeader();
+      renderTodoList();
+      closeCalendarModal();
+    }
+
+    function renderCalendarGrid() {
+      const titleEl = document.getElementById('calendarMonthTitle');
+      const gridEl = document.getElementById('calendarGrid');
+      titleEl.textContent = `${calendarViewYear}年 ${calendarViewMonth + 1}月`;
+
+      // 統計每天的任務完成狀態，用來畫出月曆上的提示小圓點
+      const dateStatusMap = {};
+      todos.forEach(t => {
+        if (!t.date) return;
+        if (!dateStatusMap[t.date]) {
+          dateStatusMap[t.date] = { total: 0, pending: 0 };
+        }
+        dateStatusMap[t.date].total += 1;
+        if (!t.completed) dateStatusMap[t.date].pending += 1;
+      });
+
+      const firstDayOfMonth = new Date(calendarViewYear, calendarViewMonth, 1);
+      // 轉換為週一起始 (0=週一, 6=週日)
+      const startWeekday = (firstDayOfMonth.getDay() + 6) % 7;
+      const daysInMonth = new Date(calendarViewYear, calendarViewMonth + 1, 0).getDate();
+      const todayStr = getLocalTodayStr();
+
+      let cellsHtml = '';
+
+      for (let i = 0; i < startWeekday; i++) {
+        cellsHtml += `<div class="h-11 sm:h-12"></div>`;
+      }
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateStr = `${calendarViewYear}-${String(calendarViewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const isSelected = dateStr === selectedDate;
+        const isToday = dateStr === todayStr;
+        const info = dateStatusMap[dateStr];
+
+        let btnClass = 'bg-white hover:bg-sage-100/80 text-ink-800 border border-oat-200/80';
+        if (isSelected) {
+          btnClass = 'bg-sage-500 text-white font-bold shadow-card border border-sage-600';
+        } else if (isToday) {
+          btnClass = 'bg-sage-100 text-sage-700 font-bold border-2 border-sage-500';
+        }
+
+        let dotHtml = `<span class="w-1.5 h-1.5 rounded-full opacity-0"></span>`;
+        if (info && info.total > 0) {
+          if (isSelected) {
+            dotHtml = `<span class="w-1.5 h-1.5 rounded-full bg-white"></span>`;
+          } else if (info.pending > 0) {
+            dotHtml = `<span class="w-1.5 h-1.5 rounded-full bg-apricot-400"></span>`;
+          } else {
+            dotHtml = `<span class="w-1.5 h-1.5 rounded-full bg-sage-500"></span>`;
+          }
+        }
+
+        cellsHtml += `
+          <button type="button" onclick="selectDateFromCalendar('${dateStr}')"
+            class="h-11 sm:h-12 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-xs sm:text-sm transition active:scale-90 ${btnClass}">
+            <span class="tabular-nums leading-none">${day}</span>
+            ${dotHtml}
+          </button>
+        `;
+      }
+
+      gridEl.innerHTML = cellsHtml;
+    }
+
+    // ==========================================
+    // 4. To-Do 任務清單核心渲染（文字 100% 不被遮擋）
+    // ==========================================
+    function getSelectedDateTodos() {
+      return todos.filter(t => t.date === selectedDate);
+    }
+
+    function renderTodoList() {
+      const container = document.getElementById('todoListContainer');
+      const emptyBox = document.getElementById('emptyStateBox');
+      const dayTodos = getSelectedDateTodos();
+
+      const completedCount = dayTodos.filter(t => t.completed).length;
+      document.getElementById('progressPill').textContent = `${completedCount}/${dayTodos.length} 完成`;
+
+      if (dayTodos.length === 0) {
+        container.innerHTML = '';
+        const todayStr = getLocalTodayStr();
+        const emptyTitle = document.getElementById('emptyStateTitle');
+        emptyTitle.textContent = selectedDate === todayStr
+          ? '今日清單目前是空的'
+          : '這一天目前沒有待辦排程';
+        emptyBox.classList.remove('hidden');
+        return;
+      }
+      emptyBox.classList.add('hidden');
+
+      container.innerHTML = dayTodos.map((task) => {
+        const liveSecs = getLiveActualSeconds(task);
+        const estText = formatEstBadge(task.estHours, task.estMinutes);
+        const isDone = task.completed;
+
+        const cardBorder = task.isRunning
+          ? 'border-sage-500 ring-2 ring-sage-200/80 bg-white'
+          : isDone
+            ? 'border-oat-200 bg-oat-50/90'
+            : 'border-oat-200 bg-white';
+
+        return `
+          <article data-id="${task.id}"
+            class="todo-card rounded-3xl p-4 sm:p-5 shadow-card border ${cardBorder} transition-all">
+            
+            <!-- 第一層：拖拉手把 + Check 框 + 100% 完整寬度待辦文字 + 刪除鈕 -->
+            <div class="flex items-start gap-2.5 sm:gap-3">
+              <!-- 拖拉手把 -->
+              <button type="button" title="按住上下拖拉調整順序"
+                class="drag-handle mt-0.5 w-8 h-8 -ml-1.5 rounded-xl flex items-center justify-center text-ink-600/45 hover:text-sage-600 hover:bg-oat-100 cursor-grab active:cursor-grabbing shrink-0 touch-none">
+                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                  <path d="M7 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm0 6a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm0 6a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm9-12a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm0 6a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zm0 6a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0z"/>
+                </svg>
+              </button>
+
+              <!-- 圓潤 Check 方框 -->
+              <button type="button" onclick="toggleTaskCheck('${task.id}')"
+                aria-label="勾選完成"
+                class="mt-0.5 w-7 h-7 rounded-xl border-2 flex items-center justify-center transition shrink-0 ${
+                  isDone
+                    ? 'bg-sage-500 border-sage-500 text-white'
+                    : 'border-sage-400 hover:border-sage-600 bg-white'
+                }">
+                ${isDone ? `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>` : ''}
+              </button>
+
+              <!-- 待辦事項文字區：完整自動換行、絕不截斷，點擊可直接修改 -->
+              <div onclick="openEditModal('${task.id}')"
+                title="點擊可修改內容、日期或預計時間"
+                class="flex-1 min-w-0 cursor-pointer pt-0.5">
+                <p class="text-base sm:text-[17px] font-semibold leading-relaxed break-words whitespace-pre-wrap ${
+                  isDone ? 'line-through text-ink-600/55' : 'text-ink-800'
+                }">${escapeHtml(task.title)}</p>
+              </div>
+
+              <!-- 刪除按鈕 -->
+              <button type="button" onclick="deleteTask('${task.id}')"
+                title="刪除此待辦"
+                class="w-8 h-8 -mr-1 rounded-xl text-ink-600/40 hover:text-coral-500 hover:bg-coral-100/60 flex items-center justify-center transition shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                </svg>
+              </button>
+            </div>
+
+            <!-- 第二層：獨立的時間資訊與「開始 / 暫停 / 結束」按鈕列 -->
+            <div class="mt-3 pt-2.5 border-t border-oat-200/80 pl-8 sm:pl-9 flex flex-wrap items-center justify-between gap-2">
+              
+              <!-- 時間狀態顯示 -->
+              <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                ${estText ? `<span class="px-2.5 py-1 rounded-lg bg-oat-100 text-ink-700 font-medium">${estText}</span>` : ''}
+                
+                ${isDone ? `
+                  <span class="px-2.5 py-1 rounded-lg bg-sage-100 text-sage-700 font-bold flex items-center gap-1">
+                    <span>⏱ 實際花費：</span>
+                    <span>${formatHumanDuration(liveSecs)}</span>
+                  </span>
+                ` : `
+                  <span data-timer-id="${task.id}"
+                    class="px-2.5 py-1 rounded-lg font-mono font-bold tabular-nums flex items-center gap-1.5 ${
+                      task.isRunning
+                        ? 'bg-sage-500 text-white animate-gentle-pulse'
+                        : liveSecs > 0
+                          ? 'bg-apricot-100 text-amber-800'
+                          : 'bg-oat-100 text-ink-600'
+                    }">
+                    <span>${task.isRunning ? '●' : '⏱'}</span>
+                    <span>${formatStopwatch(liveSecs)}</span>
+                  </span>
+                `}
+              </div>
+
+              <!-- 操作按鈕區 -->
+              <div class="flex items-center gap-1.5 ml-auto">
+                ${isDone ? `
+                  <button type="button" onclick="reopenTask('${task.id}')"
+                    class="h-9 px-3 rounded-xl bg-oat-100 hover:bg-oat-200 text-xs font-semibold text-ink-700 transition active:scale-95">
+                    ↺ 繼續計時
+                  </button>
+                ` : `
+                  <button type="button" onclick="startTaskTimer('${task.id}')"
+                    ${task.isRunning ? 'disabled' : ''}
+                    class="h-9 px-3 rounded-xl text-xs font-bold transition active:scale-95 flex items-center gap-1 ${
+                      task.isRunning
+                        ? 'bg-sage-100 text-sage-600 cursor-default'
+                        : 'bg-sage-500 hover:bg-sage-600 text-white shadow-xs'
+                    }">
+                    <span>▶</span> 開始
+                  </button>
+
+                  <button type="button" onclick="pauseTaskTimer('${task.id}')"
+                    ${!task.isRunning ? 'disabled' : ''}
+                    class="h-9 px-3 rounded-xl text-xs font-bold transition active:scale-95 flex items-center gap-1 ${
+                      !task.isRunning
+                        ? 'bg-oat-100 text-ink-600/40 cursor-default'
+                        : 'bg-apricot-100 hover:bg-apricot-400/30 text-amber-800'
+                    }">
+                    <span>⏸</span> 暫停
+                  </button>
+
+                  <button type="button" onclick="finishTaskTimer('${task.id}')"
+                    class="h-9 px-3 rounded-xl bg-coral-100 hover:bg-coral-400 hover:text-white text-coral-500 text-xs font-bold transition active:scale-95 flex items-center gap-1">
+                    <span>✓</span> 結束
+                  </button>
+                `}
+              </div>
+
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    // ==========================================
+    // 5. To-Do 計時器操作（開始 / 暫停 / 結束即完成打勾）
+    // ==========================================
+    function startTaskTimer(id) {
+      const task = todos.find(t => t.id === id);
+      if (!task || task.isRunning) return;
+      task.completed = false;
+      task.isRunning = true;
+      task.lastStartTime = Date.now();
+      saveData();
+      renderTodoList();
+    }
+
+    function pauseTaskTimer(id) {
+      const task = todos.find(t => t.id === id);
+      if (!task || !task.isRunning) return;
+      task.actualSeconds = getLiveActualSeconds(task);
+      task.isRunning = false;
+      task.lastStartTime = null;
+      saveData();
+      renderTodoList();
+    }
+
+    function finishTaskTimer(id) {
+      const task = todos.find(t => t.id === id);
+      if (!task) return;
+      if (task.isRunning) {
+        task.actualSeconds = getLiveActualSeconds(task);
+        task.isRunning = false;
+        task.lastStartTime = null;
+      }
+      task.completed = true;
+      saveData();
+      renderTodoList();
+      showToast(`已完成「${task.title}」，實際花費 ${formatHumanDuration(task.actualSeconds)}`);
+    }
+
+    function toggleTaskCheck(id) {
+      const task = todos.find(t => t.id === id);
+      if (!task) return;
+      if (!task.completed) {
+        finishTaskTimer(id);
+      } else {
+        task.completed = false;
+        saveData();
+        renderTodoList();
+      }
+    }
+
+    function reopenTask(id) {
+      const task = todos.find(t => t.id === id);
+      if (!task) return;
+      task.completed = false;
+      saveData();
+      renderTodoList();
+    }
+
+    function deleteTask(id) {
+      todos = todos.filter(t => t.id !== id);
+      saveData();
+      renderTodoList();
+      showToast('已刪除待辦事項');
+    }
+
+    function startGlobalTaskTicker() {
+      if (taskTickerInterval) clearInterval(taskTickerInterval);
+      taskTickerInterval = setInterval(() => {
+        todos.forEach(task => {
+          if (task.isRunning) {
+            const badge = document.querySelector(`[data-timer-id="${task.id}"]`);
+            if (badge) {
+              const secs = getLiveActualSeconds(task);
+              badge.innerHTML = `<span>●</span><span>${formatStopwatch(secs)}</span>`;
+            }
+          }
+        });
+      }, 1000);
+    }
+
+    // ==========================================
+    // 6. 新增任務抽屜 (Bottom Sheet) & 歷史項目快速拉入
+    // ==========================================
+    function openAddTaskSheet() {
+      renderHistoryChips();
+      document.getElementById('taskDateInput').value = selectedDate;
+
+      const root = document.getElementById('addTaskSheetRoot');
+      const backdrop = document.getElementById('addTaskBackdrop');
+      const panel = document.getElementById('addTaskPanel');
+      root.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        backdrop.classList.remove('opacity-0');
+        panel.classList.remove('translate-y-full');
+      });
+      setTimeout(() => {
+        document.getElementById('taskTitleInput').focus();
+      }, 220);
+    }
+
+    function closeAddTaskSheet() {
+      const root = document.getElementById('addTaskSheetRoot');
+      const backdrop = document.getElementById('addTaskBackdrop');
+      const panel = document.getElementById('addTaskPanel');
+      backdrop.classList.add('opacity-0');
+      panel.classList.add('translate-y-full');
+      setTimeout(() => {
+        root.classList.add('hidden');
+      }, 280);
+    }
+
+    document.getElementById('addTaskForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const dateInput = document.getElementById('taskDateInput');
+      const titleInput = document.getElementById('taskTitleInput');
+      const hoursInput = document.getElementById('estHoursInput');
+      const minsInput = document.getElementById('estMinutesInput');
+
+      const targetDate = dateInput.value || selectedDate;
+      const title = titleInput.value.trim();
+      if (!title) {
+        showToast('請輸入待辦事項內容', 'warn');
+        return;
+      }
+
+      const estHours = Math.max(0, parseInt(hoursInput.value, 10) || 0);
+      const estMinutes = Math.max(0, Math.min(59, parseInt(minsInput.value, 10) || 0));
+
+      const newTask = {
+        id: 'task-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        date: targetDate,
+        title,
+        estHours,
+        estMinutes,
+        actualSeconds: 0,
+        isRunning: false,
+        lastStartTime: null,
+        completed: false
+      };
+
+      todos.unshift(newTask);
+      recordHistoryTemplate(title, estHours, estMinutes);
+      saveData();
+
+      if (targetDate !== selectedDate) {
+        selectedDate = targetDate;
+        renderDateHeader();
+      }
+      renderTodoList();
+
+      titleInput.value = '';
+      hoursInput.value = '';
+      minsInput.value = '';
+      closeAddTaskSheet();
+      const dt = parseDateStr(targetDate);
+      showToast(`已排入 ${dt.getMonth() + 1}/${dt.getDate()} 待辦清單 ✨`);
+    });
+
+    function recordHistoryTemplate(title, estHours, estMinutes) {
+      historyTemplates = historyTemplates.filter(item => item.title !== title);
+      historyTemplates.unshift({ title, estHours, estMinutes });
+      if (historyTemplates.length > 20) {
+        historyTemplates = historyTemplates.slice(0, 20);
+      }
+    }
+
+    function renderHistoryChips() {
+      const container = document.getElementById('historyChipsContainer');
+      if (historyTemplates.length === 0) {
+        container.innerHTML = `<span class="text-xs text-ink-600/60">尚無歷史項目，新增任務後會自動記憶在這裡</span>`;
+        return;
+      }
+      container.innerHTML = historyTemplates.map((item, idx) => {
+        const est = formatEstBadge(item.estHours, item.estMinutes);
+        return `
+          <button type="button" onclick="quickPullHistory(${idx})"
+            class="px-3 py-1.5 rounded-xl bg-oat-100 hover:bg-sage-100 border border-oat-200 hover:border-sage-400 text-xs text-ink-800 font-medium transition active:scale-95 flex items-center gap-1.5">
+            <span>＋ ${escapeHtml(item.title)}</span>
+            ${est ? `<span class="text-[10px] text-sage-700 bg-white px-1.5 py-0.5 rounded-md">${est.replace('預計 ', '')}</span>` : ''}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function quickPullHistory(index) {
+      const item = historyTemplates[index];
+      if (!item) return;
+      const targetDate = document.getElementById('taskDateInput').value || selectedDate;
+      const newTask = {
+        id: 'task-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        date: targetDate,
+        title: item.title,
+        estHours: item.estHours || 0,
+        estMinutes: item.estMinutes || 0,
+        actualSeconds: 0,
+        isRunning: false,
+        lastStartTime: null,
+        completed: false
+      };
+      todos.unshift(newTask);
+      saveData();
+      if (targetDate !== selectedDate) {
+        selectedDate = targetDate;
+        renderDateHeader();
+      }
+      renderTodoList();
+      closeAddTaskSheet();
+      showToast(`已快速拉入「${item.title}」`);
+    }
+
+    function clearHistoryTemplates() {
+      historyTemplates = [];
+      saveData();
+      renderHistoryChips();
+      showToast('已清空歷史項目紀錄');
+    }
+
+    // ==========================================
+    // 7. 修改待辦事項彈窗邏輯
+    // ==========================================
+    function openEditModal(id) {
+      const task = todos.find(t => t.id === id);
+      if (!task) return;
+      editingTaskId = id;
+      document.getElementById('editTaskDateInput').value = task.date || selectedDate;
+      document.getElementById('editTaskTitleInput').value = task.title;
+      document.getElementById('editEstHoursInput').value = task.estHours || '';
+      document.getElementById('editEstMinutesInput').value = task.estMinutes || '';
+      const modal = document.getElementById('editTaskModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeEditModal() {
+      editingTaskId = null;
+      const modal = document.getElementById('editTaskModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveEditedTask() {
+      if (!editingTaskId) return;
+      const task = todos.find(t => t.id === editingTaskId);
+      if (!task) return;
+      const newTitle = document.getElementById('editTaskTitleInput').value.trim();
+      if (!newTitle) {
+        showToast('待辦事項內容不可為空白', 'warn');
+        return;
+      }
+      const newDate = document.getElementById('editTaskDateInput').value || task.date;
+      task.date = newDate;
+      task.title = newTitle;
+      task.estHours = Math.max(0, parseInt(document.getElementById('editEstHoursInput').value, 10) || 0);
+      task.estMinutes = Math.max(0, Math.min(59, parseInt(document.getElementById('editEstMinutesInput').value, 10) || 0));
+      recordHistoryTemplate(task.title, task.estHours, task.estMinutes);
+      saveData();
+      renderTodoList();
+      closeEditModal();
+      showToast('已儲存修改');
+    }
+
+    // ==========================================
+    // 8. 手機/平板觸控上下拖拉排序 (SortableJS)
+    // ==========================================
+    function initDragAndDrop() {
+      const el = document.getElementById('todoListContainer');
+      if (!el || typeof Sortable === 'undefined') return;
+      new Sortable(el, {
+        handle: '.drag-handle',
+        animation: 180,
+        ghostClass: 'sortable-ghost',
+        chosenClass: 'sortable-chosen',
+        onEnd: function () {
+          const orderedIds = Array.from(el.querySelectorAll('.todo-card')).map(card => card.dataset.id);
+          const dayTaskMap = new Map();
+          todos.forEach(t => {
+            if (t.date === selectedDate) dayTaskMap.set(t.id, t);
+          });
+          const reorderedDayTasks = orderedIds.map(id => dayTaskMap.get(id)).filter(Boolean);
+          const otherDayTasks = todos.filter(t => t.date !== selectedDate);
+          todos = [...reorderedDayTasks, ...otherDayTasks];
+          saveData();
+        }
+      });
+    }
+
+    // ==========================================
+    // 9. 獨立番茄鐘與左側滑出抽屜邏輯（完全不影響 To-Do）
+    // ==========================================
+    const RING_CIRCUMFERENCE = 2 * Math.PI * 42;
+
+    function openPomodoroDrawer() {
+      const root = document.getElementById('pomodoroDrawerRoot');
+      const backdrop = document.getElementById('pomodoroBackdrop');
+      const panel = document.getElementById('pomodoroPanel');
+      root.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        backdrop.classList.remove('opacity-0');
+        panel.classList.remove('-translate-x-full');
+      });
+    }
+
+    function closePomodoroDrawer() {
+      const root = document.getElementById('pomodoroDrawerRoot');
+      const backdrop = document.getElementById('pomodoroBackdrop');
+      const panel = document.getElementById('pomodoroPanel');
+      backdrop.classList.add('opacity-0');
+      panel.classList.add('-translate-x-full');
+      setTimeout(() => {
+        root.classList.add('hidden');
+      }, 280);
+    }
+
+    function updatePomodoroUI() {
+      const mins = Math.floor(pomoRemainingSeconds / 60);
+      const secs = pomoRemainingSeconds % 60;
+      const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      document.getElementById('pomoTimeDisplay').textContent = formatted;
+      document.getElementById('pomoModeLabel').textContent = pomoModeName;
+
+      const badgeText = document.getElementById('headerPomoBadgeText');
+      const runningDot = document.getElementById('headerPomoRunningDot');
+      badgeText.textContent = formatted;
+      if (isPomoRunning) {
+        runningDot.classList.remove('hidden');
+      } else {
+        runningDot.classList.add('hidden');
+      }
+
+      const ring = document.getElementById('pomoProgressRing');
+      const ratio = pomoTotalSeconds > 0 ? (pomoRemainingSeconds / pomoTotalSeconds) : 0;
+      ring.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - ratio);
+    }
+
+    function setPomodoroPreset(minutes, label) {
+      pausePomodoro();
+      pomoTotalSeconds = minutes * 60;
+      pomoRemainingSeconds = pomoTotalSeconds;
+      pomoModeName = label;
+      updatePomodoroUI();
+
+      document.querySelectorAll('.pomo-preset-btn').forEach(btn => {
+        if (btn.textContent.includes(`${minutes} 分`)) {
+          btn.className = 'pomo-preset-btn py-2.5 rounded-xl text-xs font-semibold bg-sage-500 text-white transition';
+        } else {
+          btn.className = 'pomo-preset-btn py-2.5 rounded-xl text-xs font-semibold bg-oat-100 text-ink-700 hover:bg-oat-200 transition';
+        }
+      });
+    }
+
+    function applyCustomPomodoro() {
+      const val = parseInt(document.getElementById('pomoCustomMin').value, 10);
+      if (!val || val < 1 || val > 180) {
+        showToast('請輸入 1 到 180 之間的分鐘數', 'warn');
+        return;
+      }
+      pausePomodoro();
+      pomoTotalSeconds = val * 60;
+      pomoRemainingSeconds = pomoTotalSeconds;
+      pomoModeName = `自訂 ${val} 分鐘`;
+      updatePomodoroUI();
+    }
+
+    function startPomodoro() {
+      if (isPomoRunning) return;
+      if (pomoRemainingSeconds <= 0) {
+        pomoRemainingSeconds = pomoTotalSeconds;
+      }
+      isPomoRunning = true;
+      updatePomodoroUI();
+      pomoInterval = setInterval(() => {
+        pomoRemainingSeconds--;
+        updatePomodoroUI();
+        if (pomoRemainingSeconds <= 0) {
+          pausePomodoro();
+          playGentleChime();
+          showToast(`🍅 番茄鐘「${pomoModeName}」時間到囉！`);
+        }
+      }, 1000);
+    }
+
+    function pausePomodoro() {
+      isPomoRunning = false;
+      if (pomoInterval) {
+        clearInterval(pomoInterval);
+        pomoInterval = null;
+      }
+      updatePomodoroUI();
+    }
+
+    function resetPomodoro() {
+      pausePomodoro();
+      pomoRemainingSeconds = pomoTotalSeconds;
+      updatePomodoroUI();
+    }
+
+    // ==========================================
+    // 10. 專屬同步密碼彈窗控制 (雲端版)
+    // ==========================================
+    function updateSyncStatusBadge(state = null) {
+      const dot = document.getElementById('syncStatusDot');
+      const text = document.getElementById('syncStatusText');
+      const detail = document.getElementById('cloudConnectionDetail');
+
+      if (!syncCode) {
+        dot.className = 'w-2 h-2 rounded-full bg-apricot-400 shrink-0';
+        text.textContent = '同步密碼';
+        if (detail) detail.textContent = '狀態：尚未設定密碼（目前僅存於本機）';
+        return;
+      }
+
+      if (state === 'connecting') {
+        dot.className = 'w-2 h-2 rounded-full bg-apricot-400 animate-ping shrink-0';
+        text.textContent = '連線中...';
+        if (detail) detail.textContent = `狀態：正在連線至「${syncCode}」...`;
+      } else if (state === 'error') {
+        dot.className = 'w-2 h-2 rounded-full bg-coral-500 shrink-0';
+        text.textContent = '連線異常';
+        if (detail) detail.textContent = '狀態：雲端連線異常，請確認 Firestore 規則';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-sage-500 shrink-0';
+        text.textContent = syncCode;
+        if (detail) detail.textContent = `狀態：已即時同步「${syncCode}」☁️`;
+      }
+    }
+
+    function openSyncModal() {
+      document.getElementById('syncCodeInput').value = syncCode;
+      updateSyncStatusBadge(isCloudConnected ? 'connected' : (syncCode ? 'connecting' : null));
+      const modal = document.getElementById('syncModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeSyncModal() {
+      const modal = document.getElementById('syncModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveSyncCode() {
+      const val = document.getElementById('syncCodeInput').value.trim();
+      if (!val) {
+        showToast('請輸入一組專屬同步密碼', 'warn');
+        return;
+      }
+      if (val.length < 4) {
+        showToast('為了避免與他人重複，密碼請至少輸入 4 個字元喔！', 'warn');
+        return;
+      }
+      syncCode = val;
+      localStorage.setItem('healing_todo_sync_code', syncCode);
+      connectCloudSync();
+      closeSyncModal();
+      showToast(`已連線至專屬同步空間「${syncCode}」☁️`);
+    }
+
+    function disconnectSyncCode() {
+      syncCode = '';
+      localStorage.removeItem('healing_todo_sync_code');
+      document.getElementById('syncCodeInput').value = '';
+      connectCloudSync();
+      closeSyncModal();
+      showToast('已中斷雲端同步，切回本機模式');
+    }
+
+    // 將 HTML inline onclick 需要呼叫的函式掛載到全域 window 物件上
+    Object.assign(window, {
+      stepSelectedDate,
+      jumpToToday,
+      openCalendarModal,
+      closeCalendarModal,
+      changeCalendarMonth,
+      jumpToTodayFromCalendar,
+      selectDateFromCalendar,
+      toggleTaskCheck,
+      openEditModal,
+      closeEditModal,
+      saveEditedTask,
+      deleteTask,
+      reopenTask,
+      startTaskTimer,
+      pauseTaskTimer,
+      finishTaskTimer,
+      openAddTaskSheet,
+      closeAddTaskSheet,
+      quickPullHistory,
+      clearHistoryTemplates,
+      openPomodoroDrawer,
+      closePomodoroDrawer,
+      setPomodoroPreset,
+      applyCustomPomodoro,
+      startPomodoro,
+      pausePomodoro,
+      resetPomodoro,
+      openSyncModal,
+      closeSyncModal,
+      saveSyncCode,
+      disconnectSyncCode
+    });
+
+    // ==========================================
+    // 11. 初始化啟動
+    // ==========================================
+    window.addEventListener('DOMContentLoaded', () => {
+      updateSyncStatusBadge();
+      if (syncCode) {
+        connectCloudSync();
+      } else {
+        loadLocalFallbackData();
+      }
+      renderDateHeader();
+      renderTodoList();
+      initDragAndDrop();
+      startGlobalTaskTicker();
+      updatePomodoroUI();
+    });
+  </script>
+</body>
+</html>
